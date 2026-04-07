@@ -1,0 +1,1643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Profit First Allocator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ===== RESET & BASE ===== */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f5f4f0;
+    --surface: #ffffff;
+    --surface-2: #f0ede8;
+    --surface-3: #e8e4de;
+    --border: #ddd9d2;
+    --border-strong: #c8c3bb;
+    --text: #1a1916;
+    --text-2: #5a574f;
+    --text-3: #8a867e;
+    --accent: #1a1916;
+    --profit: #2d6a4f;
+    --profit-bg: #e8f5ee;
+    --profit-border: #b7dfc8;
+    --owner: #1a4a8a;
+    --owner-bg: #e8eef8;
+    --owner-border: #b8ccee;
+    --tax: #7a4010;
+    --tax-bg: #f8f0e8;
+    --tax-border: #e8c8a8;
+    --opex: #4a1a6a;
+    --opex-bg: #f0e8f8;
+    --opex-border: #ccb8e8;
+    --success: #2d6a4f;
+    --success-bg: #e8f5ee;
+    --success-border: #b7dfc8;
+    --warn: #7a5010;
+    --warn-bg: #fdf5e8;
+    --warn-border: #e8c878;
+    --danger: #7a1a1a;
+    --danger-bg: #f8e8e8;
+    --danger-border: #e8b8b8;
+    --radius: 10px;
+    --radius-lg: 14px;
+    --shadow: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
+    --shadow-md: 0 4px 12px rgba(0,0,0,0.08), 0 2px 4px rgba(0,0,0,0.04);
+  }
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+
+  /* ===== NAVIGATION ===== */
+  nav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 200;
+    box-shadow: var(--shadow);
+  }
+  .nav-inner {
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+  }
+  .nav-brand {
+    padding: 0.9rem 1.5rem 0.9rem 0;
+    border-right: 1px solid var(--border);
+    margin-right: 0.5rem;
+    flex-shrink: 0;
+  }
+  .nav-brand h1 {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.02em;
+  }
+  .nav-brand p {
+    font-size: 11px;
+    color: var(--text-3);
+    line-height: 1.2;
+    font-weight: 400;
+  }
+  .nav-links {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 0;
+  }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-link {
+    padding: 0 1rem;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-3);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    transition: color 0.15s, border-color 0.15s;
+    user-select: none;
+  }
+  .nav-link:hover { color: var(--text-2); }
+  .nav-link.active { color: var(--text); border-bottom-color: var(--text); }
+
+  /* ===== LAYOUT ===== */
+  .app { max-width: 1000px; margin: 0 auto; padding: 0 1.5rem 5rem; }
+  .page { display: none; padding-top: 2rem; }
+  .page.active { display: block; }
+  .page-header { margin-bottom: 2rem; }
+  .page-title { font-size: 22px; font-weight: 600; letter-spacing: -0.03em; margin-bottom: 0.25rem; }
+  .page-sub { font-size: 14px; color: var(--text-3); }
+
+  /* ===== CARDS ===== */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.5rem;
+    box-shadow: var(--shadow);
+  }
+  .card + .card { margin-top: 1rem; }
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-3);
+    margin-bottom: 1rem;
+  }
+
+  /* ===== METRIC GRID ===== */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-bottom: 1.25rem;
+  }
+  @media (min-width: 600px) { .metric-grid { grid-template-columns: repeat(4, 1fr); } }
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    box-shadow: var(--shadow);
+  }
+  .metric-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-3);
+    margin-bottom: 6px;
+  }
+  .metric-value {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+  .metric-sub {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 4px;
+  }
+
+  /* ===== ALLOCATION CARDS ===== */
+  .alloc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    margin-bottom: 1.25rem;
+  }
+  @media (min-width: 600px) { .alloc-grid { grid-template-columns: repeat(4, 1fr); } }
+  .alloc-card {
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    border: 1px solid;
+    box-shadow: var(--shadow);
+  }
+  .alloc-card.profit  { background: var(--profit-bg);  border-color: var(--profit-border);  }
+  .alloc-card.owner   { background: var(--owner-bg);   border-color: var(--owner-border);   }
+  .alloc-card.tax     { background: var(--tax-bg);     border-color: var(--tax-border);     }
+  .alloc-card.opex    { background: var(--opex-bg);    border-color: var(--opex-border);    }
+  .alloc-dot {
+    width: 8px; height: 8px; border-radius: 50%; margin-bottom: 10px;
+    display: inline-block;
+  }
+  .profit .alloc-dot  { background: var(--profit); }
+  .owner  .alloc-dot  { background: var(--owner);  }
+  .tax    .alloc-dot  { background: var(--tax);    }
+  .opex   .alloc-dot  { background: var(--opex);   }
+  .alloc-name {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+  .profit .alloc-name { color: var(--profit); }
+  .owner  .alloc-name { color: var(--owner);  }
+  .tax    .alloc-name { color: var(--tax);    }
+  .opex   .alloc-name { color: var(--opex);   }
+  .alloc-pct {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    margin-bottom: 2px;
+  }
+  .alloc-amount { font-size: 13px; color: var(--text-2); margin-bottom: 8px; }
+  .alloc-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 2px 8px;
+    border-radius: 20px;
+  }
+  .badge-ok     { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+  .badge-active { background: var(--owner-bg);   color: var(--owner);   border: 1px solid var(--owner-border);   }
+  .badge-owed   { background: var(--tax-bg);     color: var(--tax);     border: 1px solid var(--tax-border);     }
+  .badge-ops    { background: var(--opex-bg);    color: var(--opex);    border: 1px solid var(--opex-border);    }
+
+  /* ===== CALLOUT ===== */
+  .callout {
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.25rem;
+    border: 1px solid;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+  .callout-icon {
+    font-size: 18px;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .callout-ready  { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+  .callout-hold   { background: var(--warn-bg);    border-color: var(--warn-border);    color: var(--warn);    }
+  .callout-danger { background: var(--danger-bg);  border-color: var(--danger-border);  color: var(--danger);  }
+  .callout-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+  .callout-body  { font-size: 13px; opacity: 0.85; }
+
+  /* ===== FORMS ===== */
+  .form-group { margin-bottom: 1.25rem; }
+  .form-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-2);
+    margin-bottom: 6px;
+  }
+  .form-row { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .form-row .form-group { flex: 1; min-width: 140px; }
+  input[type="number"],
+  input[type="text"],
+  input[type="date"],
+  textarea, select {
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-family: 'DM Sans', sans-serif;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    -webkit-appearance: none;
+  }
+  input:focus, textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--border-strong);
+    box-shadow: 0 0 0 3px rgba(0,0,0,0.06);
+  }
+
+  /* ===== BUTTONS ===== */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 18px;
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-weight: 500;
+    font-family: 'DM Sans', sans-serif;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    transition: background 0.15s, box-shadow 0.15s;
+    box-shadow: var(--shadow);
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary {
+    background: var(--text);
+    color: var(--surface);
+    border-color: var(--text);
+    box-shadow: var(--shadow-md);
+  }
+  .btn-primary:hover { background: #333; }
+  .btn-sm { padding: 6px 12px; font-size: 13px; }
+  .btn-danger { border-color: var(--danger-border); color: var(--danger); background: var(--danger-bg); }
+  .btn-success { border-color: var(--success-border); color: var(--success); background: var(--success-bg); }
+
+  /* ===== RESULT PANEL ===== */
+  .result-panel {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    margin-top: 1.25rem;
+  }
+  .result-panel-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-3);
+    margin-bottom: 1rem;
+  }
+  .result-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .result-row:last-child { border-bottom: none; }
+  .result-label { color: var(--text-2); display: flex; align-items: center; gap: 8px; }
+  .result-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .result-amount { font-weight: 600; font-family: 'DM Mono', monospace; font-size: 15px; }
+
+  /* ===== HISTORY ===== */
+  .history-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    margin-bottom: 10px;
+    box-shadow: var(--shadow);
+  }
+  .history-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 10px;
+  }
+  .history-meta { flex: 1; }
+  .history-date { font-size: 12px; color: var(--text-3); margin-bottom: 2px; }
+  .history-note { font-size: 13px; color: var(--text-2); font-style: italic; }
+  .history-amount { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-family: 'DM Mono', monospace; }
+  .history-allocs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  @media (max-width: 480px) { .history-allocs { grid-template-columns: repeat(2, 1fr); } }
+  .history-alloc-item { font-size: 12px; color: var(--text-3); }
+  .history-alloc-item strong { display: block; font-size: 13px; color: var(--text); font-weight: 600; font-family: 'DM Mono', monospace; }
+  .search-box { margin-bottom: 1.25rem; }
+  .empty-state {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--text-3);
+  }
+  .empty-icon { font-size: 2rem; margin-bottom: 0.75rem; }
+  .empty-title { font-size: 15px; font-weight: 500; color: var(--text-2); margin-bottom: 0.25rem; }
+
+  /* ===== PROGRESS ===== */
+  .progress-bar {
+    background: var(--surface-3);
+    border-radius: 20px;
+    height: 8px;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 20px;
+    transition: width 0.5s ease;
+  }
+  .fill-success { background: var(--profit); }
+  .fill-warn    { background: #c87800; }
+  .fill-danger  { background: #c82020; }
+  .fill-neutral { background: var(--text-3); }
+
+  /* ===== SCORE SECTION ===== */
+  .score-wrap {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.5rem;
+  }
+  .score-ring-container {
+    flex-shrink: 0;
+    text-align: center;
+  }
+  .score-number {
+    font-size: 48px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+  .score-label {
+    font-size: 13px;
+    color: var(--text-3);
+    margin-top: 4px;
+  }
+  .score-breakdown { flex: 1; min-width: 200px; }
+  .score-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  .score-row-label { color: var(--text-2); }
+  .score-row-right { display: flex; align-items: center; gap: 10px; }
+  .score-pts { font-weight: 600; font-family: 'DM Mono', monospace; font-size: 13px; }
+  .score-bar-wrap { width: 80px; }
+
+  /* ===== SETTINGS ===== */
+  /* ===== ENHANCED SETTINGS ===== */
+  .pct-row {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .pct-row:last-of-type { border-bottom: none; }
+  .pct-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    gap: 12px;
+  }
+  .pct-label-wrap { flex: 1; min-width: 0; }
+  .pct-label { font-size: 14px; font-weight: 500; }
+  .pct-desc  { font-size: 12px; color: var(--text-3); margin-top: 1px; }
+  .pct-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .pct-num-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 4px 10px;
+  }
+  .pct-num-wrap input {
+    width: 48px;
+    border: none;
+    background: transparent;
+    text-align: right;
+    font-family: 'DM Mono', monospace;
+    font-weight: 600;
+    font-size: 16px;
+    padding: 0;
+    color: var(--text);
+  }
+  .pct-num-wrap input:focus { outline: none; box-shadow: none; }
+  .pct-sym { font-size: 15px; color: var(--text-3); font-weight: 500; }
+  .pct-slider-wrap { position: relative; }
+  .pct-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 6px;
+    outline: none;
+    border: none;
+    cursor: pointer;
+    padding: 0;
+  }
+  .pct-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px solid var(--border-strong);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .pct-slider::-webkit-slider-thumb:hover {
+    border-color: var(--text);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+  }
+  .pct-slider::-moz-range-thumb {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--surface);
+    border: 2px solid var(--border-strong);
+    cursor: pointer;
+  }
+  .slider-profit { background: linear-gradient(to right, var(--profit) 0%, var(--profit) var(--val,1%), var(--surface-3) var(--val,1%)); }
+  .slider-owner  { background: linear-gradient(to right, var(--owner)  0%, var(--owner)  var(--val,50%), var(--surface-3) var(--val,50%)); }
+  .slider-tax    { background: linear-gradient(to right, var(--tax)    0%, var(--tax)    var(--val,15%), var(--surface-3) var(--val,15%)); }
+  .slider-opex   { background: linear-gradient(to right, var(--opex)   0%, var(--opex)   var(--val,34%), var(--surface-3) var(--val,34%)); }
+
+  /* Live preview bar */
+  .pct-preview-bar {
+    display: flex;
+    height: 10px;
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 1.25rem 0 0.75rem;
+    gap: 2px;
+  }
+  .pct-bar-seg { height: 100%; border-radius: 2px; transition: width 0.2s ease; }
+  .pct-bar-labels {
+    display: grid;
+    grid-template-columns: repeat(4,1fr);
+    gap: 8px;
+    margin-bottom: 1rem;
+  }
+  .pct-bar-label-item { text-align: center; }
+  .pct-bar-label-name { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
+  .pct-bar-label-val  { font-size: 15px; font-weight: 600; font-family: 'DM Mono', monospace; margin-top: 1px; }
+
+  .pct-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 0 0;
+    font-weight: 600;
+    font-size: 15px;
+    margin-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .pct-total-val { font-family: 'DM Mono', monospace; font-size: 18px; }
+  .pct-total-val.ok  { color: var(--success); }
+  .pct-total-val.err { color: var(--danger);  }
+  .remaining-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 20px;
+    font-weight: 500;
+    margin-left: 8px;
+  }
+  .remaining-ok   { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+  .remaining-warn { background: var(--warn-bg);    color: var(--warn);    border: 1px solid var(--warn-border);    }
+  .remaining-err  { background: var(--danger-bg);  color: var(--danger);  border: 1px solid var(--danger-border);  }
+
+  .toggle-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .toggle-row:last-child { border-bottom: none; }
+  .toggle-label { font-size: 14px; }
+  .toggle-desc  { font-size: 12px; color: var(--text-3); }
+  .toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: var(--surface-3);
+    border-radius: 22px;
+    border: 1px solid var(--border);
+    transition: background 0.2s;
+  }
+  .toggle-slider:before {
+    position: absolute; content: "";
+    height: 14px; width: 14px;
+    left: 3px; bottom: 3px;
+    background: var(--text-3);
+    border-radius: 50%;
+    transition: transform 0.2s, background 0.2s;
+  }
+  .toggle input:checked + .toggle-slider { background: var(--text); border-color: var(--text); }
+  .toggle input:checked + .toggle-slider:before { transform: translateX(16px); background: white; }
+
+  /* ===== GROWTH ENGINE ===== */
+  .timeline {
+    display: flex;
+    gap: 6px;
+    margin: 1.25rem 0;
+    flex-wrap: wrap;
+  }
+  .tl-step {
+    flex: 1;
+    min-width: 60px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.85rem 0.5rem;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  .tl-step.done    { background: var(--success-bg); border-color: var(--success-border); }
+  .tl-step.current { background: var(--text); border-color: var(--text); color: white; box-shadow: var(--shadow-md); }
+  .tl-step.future  { opacity: 0.5; }
+  .tl-pct   { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; }
+  .tl-label { font-size: 11px; opacity: 0.7; margin-top: 2px; }
+  .tl-check { font-size: 11px; margin-top: 4px; color: var(--success); }
+  .tl-step.current .tl-check { color: rgba(255,255,255,0.7); }
+
+  .engine-stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .engine-stat:last-child { border-bottom: none; }
+  .engine-stat-label { color: var(--text-2); }
+  .engine-stat-val   { font-weight: 500; }
+
+  /* ===== WHAT-IF ===== */
+  .whatif-preview {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.25rem;
+    margin-top: 1.25rem;
+  }
+  .whatif-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .whatif-row:last-child { border-bottom: none; font-weight: 600; }
+  .whatif-row-label { color: var(--text-2); }
+  .whatif-delta { color: var(--success); font-weight: 600; font-family: 'DM Mono', monospace; }
+  .whatif-amount { font-family: 'DM Mono', monospace; font-weight: 500; }
+
+  .section-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 1.5rem 0;
+  }
+
+  /* ===== MONTHLY REVIEW ===== */
+  .month-alloc-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 1.25rem;
+  }
+  @media (min-width: 600px) { .month-alloc-grid { grid-template-columns: repeat(4, 1fr); } }
+  .month-alloc-item {
+    background: var(--surface-2);
+    border-radius: var(--radius);
+    padding: 0.85rem;
+    text-align: center;
+  }
+  .month-alloc-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-3);
+    margin-bottom: 4px;
+  }
+  .month-alloc-val {
+    font-size: 18px;
+    font-weight: 600;
+    font-family: 'DM Mono', monospace;
+    letter-spacing: -0.02em;
+  }
+
+  /* ===== TOAST ===== */
+  .toast {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.5rem;
+    background: var(--text);
+    color: var(--surface);
+    padding: 0.75rem 1.25rem;
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-weight: 500;
+    box-shadow: var(--shadow-md);
+    z-index: 1000;
+    transform: translateY(20px);
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ===== UTILS ===== */
+  .text-mono { font-family: 'DM Mono', monospace; }
+  .text-muted { color: var(--text-3); }
+  .text-sm { font-size: 13px; }
+  .mb-1 { margin-bottom: 0.5rem; }
+  .mb-2 { margin-bottom: 1rem; }
+  .mb-3 { margin-bottom: 1.5rem; }
+  .mt-1 { margin-top: 0.5rem; }
+  .mt-2 { margin-top: 1rem; }
+  .flex-between { display: flex; justify-content: space-between; align-items: center; }
+  .gap-2 { gap: 0.5rem; }
+  .delete-btn {
+    background: none; border: none; cursor: pointer;
+    color: var(--text-3); font-size: 16px; padding: 4px;
+    border-radius: 4px; line-height: 1;
+    transition: color 0.15s, background 0.15s;
+  }
+  .delete-btn:hover { color: var(--danger); background: var(--danger-bg); }
+  .conn-status { font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 20px; margin-left: auto; flex-shrink: 0; white-space: nowrap; }
+  .status-ok { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+  .status-syncing { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
+  .status-offline { background: var(--surface-3); color: var(--text-3); border: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="nav-inner">
+    <div class="nav-brand">
+      <h1>Profit First Allocator</h1>
+      <p>Allocate income with discipline. Grow profit with proof.</p>
+    </div>
+    <div class="nav-links">
+      <div class="nav-link active" onclick="goTo('dashboard', this)">Dashboard</div>
+      <div class="nav-link" onclick="goTo('deposits', this)">Deposits</div>
+      <div class="nav-link" onclick="goTo('history', this)">History</div>
+      <div class="nav-link" onclick="goTo('review', this)">Monthly Review</div>
+      <div class="nav-link" onclick="goTo('engine', this)">Growth Engine</div>
+      <div class="nav-link" onclick="goTo('settings', this)">Settings</div>
+    </div>
+    <span id="conn-status" class="conn-status status-syncing">⟳ Syncing…</span>
+  </div>
+</nav>
+
+<div class="app">
+
+  <!-- ===== DASHBOARD ===== -->
+  <div id="page-dashboard" class="page active">
+    <div class="page-header">
+      <div class="page-title">Dashboard</div>
+      <div class="page-sub" id="dash-date">Tracking your allocations</div>
+    </div>
+    <div class="metric-grid">
+      <div class="metric">
+        <div class="metric-label">Current Profit %</div>
+        <div class="metric-value" id="d-profit-pct">1%</div>
+        <div class="metric-sub">Starting allocation</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Next Target</div>
+        <div class="metric-value" id="d-next-pct">2%</div>
+        <div class="metric-sub">After 3 healthy months</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Health Score</div>
+        <div class="metric-value" id="d-score">—</div>
+        <div class="metric-sub" id="d-score-label">No data yet</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Month Income</div>
+        <div class="metric-value text-mono" id="d-income">$0</div>
+        <div class="metric-sub" id="d-dep-count">0 deposits</div>
+      </div>
+    </div>
+
+    <div id="d-callout" class="callout callout-hold">
+      <div class="callout-icon">💡</div>
+      <div>
+        <div class="callout-title">Getting started</div>
+        <div class="callout-body">Enter deposits to begin tracking your Profit First allocations and build your Business Health Score.</div>
+      </div>
+    </div>
+
+    <div class="alloc-grid" id="d-alloc-cards">
+      <!-- filled by JS -->
+    </div>
+
+    <div class="card">
+      <div class="card-title">This Month at a Glance</div>
+      <div class="month-alloc-grid">
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Profit</div>
+          <div class="month-alloc-val" id="d-m-profit">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Owner Pay</div>
+          <div class="month-alloc-val" id="d-m-owner">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Taxes</div>
+          <div class="month-alloc-val" id="d-m-tax">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">OpEx</div>
+          <div class="month-alloc-val" id="d-m-opex">$0</div>
+        </div>
+      </div>
+      <div style="text-align:center; margin-top:0.5rem;">
+        <button class="btn btn-sm" onclick="goTo('deposits', document.querySelectorAll('.nav-link')[1])">+ Record a Deposit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== DEPOSITS ===== -->
+  <div id="page-deposits" class="page">
+    <div class="page-header">
+      <div class="page-title">Enter Deposit</div>
+      <div class="page-sub">Record incoming revenue and see instant allocations.</div>
+    </div>
+    <div class="card">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Deposit Amount</label>
+          <input type="number" id="dep-amount" placeholder="10,000" min="0" step="0.01" oninput="liveCalc()">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Date</label>
+          <input type="date" id="dep-date">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Note (optional)</label>
+        <input type="text" id="dep-note" placeholder="Client payment, project invoice...">
+      </div>
+      <button class="btn btn-primary" onclick="saveDeposit()">Save Deposit</button>
+    </div>
+
+    <div id="dep-result" style="display:none">
+      <div class="result-panel">
+        <div class="result-panel-title">Allocation Breakdown</div>
+        <div id="dep-rows"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== HISTORY ===== -->
+  <div id="page-history" class="page">
+    <div class="page-header flex-between">
+      <div>
+        <div class="page-title">Deposit History</div>
+        <div class="page-sub">All recorded deposits and their allocations.</div>
+      </div>
+      <button class="btn btn-sm btn-danger" onclick="clearHistory()" style="flex-shrink:0">Clear All</button>
+    </div>
+    <div class="search-box">
+      <input type="text" id="history-search" placeholder="Search by note or amount..." oninput="renderHistory()">
+    </div>
+    <div id="history-list"></div>
+  </div>
+
+  <!-- ===== MONTHLY REVIEW ===== -->
+  <div id="page-review" class="page">
+    <div class="page-header">
+      <div class="page-title">Monthly Review</div>
+      <div class="page-sub">Business health score and performance analysis.</div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-title">Business Health Score</div>
+      <div class="score-wrap">
+        <div class="score-ring-container">
+          <div class="score-number" id="r-score-number">—</div>
+          <div class="score-label" id="r-score-label">out of 100</div>
+          <div style="margin-top:10px">
+            <div id="r-score-badge"></div>
+          </div>
+        </div>
+        <div class="score-breakdown" id="r-score-breakdown">
+          <!-- filled by JS -->
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-title">This Month Summary</div>
+      <div class="month-alloc-grid">
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Total Income</div>
+          <div class="month-alloc-val" id="r-income">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Profit</div>
+          <div class="month-alloc-val" id="r-profit">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Owner Pay</div>
+          <div class="month-alloc-val" id="r-owner">$0</div>
+        </div>
+        <div class="month-alloc-item">
+          <div class="month-alloc-label">Taxes</div>
+          <div class="month-alloc-val" id="r-tax">$0</div>
+        </div>
+      </div>
+      <div style="background:var(--surface-2);border-radius:var(--radius);padding:0.85rem;text-align:center">
+        <div class="month-alloc-label">Operating Expenses</div>
+        <div class="month-alloc-val" id="r-opex">$0</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Scoring Criteria</div>
+      <div id="r-criteria"></div>
+    </div>
+  </div>
+
+  <!-- ===== GROWTH ENGINE ===== -->
+  <div id="page-engine" class="page">
+    <div class="page-header">
+      <div class="page-title">Profit Growth Engine</div>
+      <div class="page-sub">Track your progress toward increasing profit allocation.</div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-title">Profit Progression Timeline</div>
+      <div class="timeline" id="eng-timeline"></div>
+      <div id="eng-callout" class="callout callout-hold" style="margin-top:1rem;margin-bottom:0">
+        <div class="callout-icon">⏳</div>
+        <div>
+          <div class="callout-title" id="eng-callout-title">Hold steady</div>
+          <div class="callout-body" id="eng-callout-body">Continue building consistent monthly performance.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-title">Engine Stats</div>
+      <div class="engine-stat">
+        <span class="engine-stat-label">Current Profit %</span>
+        <span class="engine-stat-val" id="eng-curr-pct">1%</span>
+      </div>
+      <div class="engine-stat">
+        <span class="engine-stat-label">Healthy months at current level</span>
+        <span class="engine-stat-val" id="eng-healthy-months">0 / 3</span>
+      </div>
+      <div class="engine-stat">
+        <span class="engine-stat-label">Next target percentage</span>
+        <span class="engine-stat-val" id="eng-next-pct">2%</span>
+      </div>
+      <div class="engine-stat">
+        <span class="engine-stat-label">Qualification status</span>
+        <span class="engine-stat-val" id="eng-qualify">Not yet qualified</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">What-If Preview</div>
+      <p class="text-sm text-muted mb-2">See the impact of your next profit increase before applying it.</p>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Current Profit %</label>
+          <input type="number" id="wi-from" value="1" min="0" max="100" oninput="renderWhatIf()">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Target Profit %</label>
+          <input type="number" id="wi-to" value="2" min="0" max="100" oninput="renderWhatIf()">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Monthly Revenue</label>
+          <input type="number" id="wi-revenue" value="10000" min="0" oninput="renderWhatIf()">
+        </div>
+      </div>
+      <div class="whatif-preview" id="wi-result"></div>
+    </div>
+  </div>
+
+  <!-- ===== SETTINGS ===== -->
+  <div id="page-settings" class="page">
+    <div class="page-header">
+      <div class="page-title">Settings</div>
+      <div class="page-sub">Drag the sliders or type exact values. Allocations must total 100%.</div>
+    </div>
+
+    <div class="card mb-2">
+      <div class="card-title">Allocation Percentages</div>
+
+      <!-- Live stacked bar preview -->
+      <div class="pct-preview-bar" id="s-preview-bar">
+        <div class="pct-bar-seg" id="bar-profit" style="background:var(--profit)"></div>
+        <div class="pct-bar-seg" id="bar-owner"  style="background:var(--owner)"></div>
+        <div class="pct-bar-seg" id="bar-tax"    style="background:var(--tax)"></div>
+        <div class="pct-bar-seg" id="bar-opex"   style="background:var(--opex)"></div>
+      </div>
+      <div class="pct-bar-labels">
+        <div class="pct-bar-label-item">
+          <div class="pct-bar-label-name" style="color:var(--profit)">Profit</div>
+          <div class="pct-bar-label-val" id="bar-lbl-profit" style="color:var(--profit)">1%</div>
+        </div>
+        <div class="pct-bar-label-item">
+          <div class="pct-bar-label-name" style="color:var(--owner)">Owner Pay</div>
+          <div class="pct-bar-label-val" id="bar-lbl-owner" style="color:var(--owner)">50%</div>
+        </div>
+        <div class="pct-bar-label-item">
+          <div class="pct-bar-label-name" style="color:var(--tax)">Taxes</div>
+          <div class="pct-bar-label-val" id="bar-lbl-tax" style="color:var(--tax)">15%</div>
+        </div>
+        <div class="pct-bar-label-item">
+          <div class="pct-bar-label-name" style="color:var(--opex)">OpEx</div>
+          <div class="pct-bar-label-val" id="bar-lbl-opex" style="color:var(--opex)">34%</div>
+        </div>
+      </div>
+
+      <!-- Profit -->
+      <div class="pct-row">
+        <div class="pct-row-top">
+          <div class="pct-label-wrap">
+            <div class="pct-label" style="color:var(--profit)">Profit</div>
+            <div class="pct-desc">Money set aside as business profit</div>
+          </div>
+          <div class="pct-controls">
+            <button class="btn btn-sm" onclick="nudge('profit',-1)" style="padding:4px 10px;font-size:16px;line-height:1">−</button>
+            <div class="pct-num-wrap" style="border-color:var(--profit-border)">
+              <input type="number" id="s-profit" value="1" min="0" max="100" step="1" oninput="syncSlider('profit')">
+              <span class="pct-sym">%</span>
+            </div>
+            <button class="btn btn-sm" onclick="nudge('profit',1)"  style="padding:4px 10px;font-size:16px;line-height:1">+</button>
+          </div>
+        </div>
+        <div class="pct-slider-wrap">
+          <input type="range" class="pct-slider slider-profit" id="sl-profit" min="0" max="100" step="1" value="1" oninput="syncInput('profit')">
+        </div>
+      </div>
+
+      <!-- Owner Pay -->
+      <div class="pct-row">
+        <div class="pct-row-top">
+          <div class="pct-label-wrap">
+            <div class="pct-label" style="color:var(--owner)">Owner Pay</div>
+            <div class="pct-desc">Your personal compensation</div>
+          </div>
+          <div class="pct-controls">
+            <button class="btn btn-sm" onclick="nudge('owner',-1)" style="padding:4px 10px;font-size:16px;line-height:1">−</button>
+            <div class="pct-num-wrap" style="border-color:var(--owner-border)">
+              <input type="number" id="s-owner" value="50" min="0" max="100" step="1" oninput="syncSlider('owner')">
+              <span class="pct-sym">%</span>
+            </div>
+            <button class="btn btn-sm" onclick="nudge('owner',1)"  style="padding:4px 10px;font-size:16px;line-height:1">+</button>
+          </div>
+        </div>
+        <div class="pct-slider-wrap">
+          <input type="range" class="pct-slider slider-owner" id="sl-owner" min="0" max="100" step="1" value="50" oninput="syncInput('owner')">
+        </div>
+      </div>
+
+      <!-- Taxes -->
+      <div class="pct-row">
+        <div class="pct-row-top">
+          <div class="pct-label-wrap">
+            <div class="pct-label" style="color:var(--tax)">Taxes</div>
+            <div class="pct-desc">Estimated tax liability reserve</div>
+          </div>
+          <div class="pct-controls">
+            <button class="btn btn-sm" onclick="nudge('tax',-1)" style="padding:4px 10px;font-size:16px;line-height:1">−</button>
+            <div class="pct-num-wrap" style="border-color:var(--tax-border)">
+              <input type="number" id="s-tax" value="15" min="0" max="100" step="1" oninput="syncSlider('tax')">
+              <span class="pct-sym">%</span>
+            </div>
+            <button class="btn btn-sm" onclick="nudge('tax',1)"  style="padding:4px 10px;font-size:16px;line-height:1">+</button>
+          </div>
+        </div>
+        <div class="pct-slider-wrap">
+          <input type="range" class="pct-slider slider-tax" id="sl-tax" min="0" max="100" step="1" value="15" oninput="syncInput('tax')">
+        </div>
+      </div>
+
+      <!-- OpEx -->
+      <div class="pct-row">
+        <div class="pct-row-top">
+          <div class="pct-label-wrap">
+            <div class="pct-label" style="color:var(--opex)">Operating Expenses</div>
+            <div class="pct-desc">Day-to-day business costs</div>
+          </div>
+          <div class="pct-controls">
+            <button class="btn btn-sm" onclick="nudge('opex',-1)" style="padding:4px 10px;font-size:16px;line-height:1">−</button>
+            <div class="pct-num-wrap" style="border-color:var(--opex-border)">
+              <input type="number" id="s-opex" value="34" min="0" max="100" step="1" oninput="syncSlider('opex')">
+              <span class="pct-sym">%</span>
+            </div>
+            <button class="btn btn-sm" onclick="nudge('opex',1)"  style="padding:4px 10px;font-size:16px;line-height:1">+</button>
+          </div>
+        </div>
+        <div class="pct-slider-wrap">
+          <input type="range" class="pct-slider slider-opex" id="sl-opex" min="0" max="100" step="1" value="34" oninput="syncInput('opex')">
+        </div>
+      </div>
+
+      <div class="pct-total">
+        <span style="display:flex;align-items:center;gap:6px">
+          Total
+          <span class="remaining-pill" id="s-remaining-pill"></span>
+        </span>
+        <span class="pct-total-val" id="s-total">100%</span>
+      </div>
+      <div id="s-error" style="display:none; color:var(--danger); font-size:13px; margin-top:0.75rem; font-weight:500;"></div>
+
+      <div style="margin-top:1.25rem; display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="saveSettings()">Save Percentages</button>
+        <button class="btn btn-sm" onclick="autoBalanceOpex()" title="Automatically set OpEx to make total = 100%">Auto-balance OpEx</button>
+        <button class="btn btn-sm" onclick="resetSettings()">Reset to Defaults</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Preferences</div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Smart profit increase recommendations</div>
+          <div class="toggle-desc">Notify when you're ready to raise profit allocation</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="t-smart" checked>
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+      <div class="toggle-row">
+        <div>
+          <div class="toggle-label">Auto-increase when qualified</div>
+          <div class="toggle-desc">Automatically apply next profit tier after 3 healthy months</div>
+        </div>
+        <label class="toggle">
+          <input type="checkbox" id="t-auto">
+          <span class="toggle-slider"></span>
+        </label>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /.app -->
+
+<div id="toast" class="toast"></div>
+
+<script>
+// ===== SUPABASE CONFIG =====
+const SUPABASE_URL = 'https://lljnwbfaxwfgtimirugy.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imxsam53YmZheHdmZ3RpbWlydWd2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzU1MTA5NTMsImV4cCI6MjA5MTA4Njk1M30.MhXPCB3x7_-LPcz8oTyX5DmzlwPdljr5ZE2uEBDuFQI';
+const H = { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' };
+
+const db = {
+  async get(table, q) {
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/' + table + (q||''), { headers: H });
+      return r.ok ? r.json() : [];
+    } catch(e) { return []; }
+  },
+  async post(table, body) {
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/' + table, {
+        method: 'POST', headers: { ...H, Prefer: 'return=representation' }, body: JSON.stringify(body)
+      });
+      return r.ok ? r.json() : null;
+    } catch(e) { return null; }
+  },
+  async patch(table, key, val, body) {
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/' + table + '?' + key + '=eq.' + val, {
+        method: 'PATCH', headers: H, body: JSON.stringify(body)
+      });
+      return r.ok;
+    } catch(e) { return false; }
+  },
+  async del(table, key, val) {
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/' + table + '?' + key + '=eq.' + val, {
+        method: 'DELETE', headers: H
+      });
+      return r.ok;
+    } catch(e) { return false; }
+  },
+  async delAll(table) {
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/' + table + '?amount=gte.0', {
+        method: 'DELETE', headers: H
+      });
+      return r.ok;
+    } catch(e) { return false; }
+  }
+};
+
+function setStatus(s) {
+  const el = document.getElementById('conn-status');
+  if (!el) return;
+  const m = {
+    syncing:   ['⟳ Syncing…',  'status-syncing'],
+    connected: ['● Synced',    'status-ok'],
+    saving:    ['⟳ Saving…',  'status-syncing'],
+    saved:     ['✓ Saved',     'status-ok'],
+    offline:   ['○ Offline',   'status-offline'],
+    error:     ['✕ Error',     'status-offline'],
+  };
+  const [text, cls] = m[s] || m.offline;
+  el.textContent = text;
+  el.className = 'conn-status ' + cls;
+}
+
+// ===== STATE =====
+const DEFAULTS = { profit: 1, owner: 50, tax: 15, opex: 34 };
+
+function cacheState() {
+  try { localStorage.setItem('pfa_cache', JSON.stringify(state)); } catch(e) {}
+}
+function loadCache() {
+  try { const s = localStorage.getItem('pfa_cache'); return s ? JSON.parse(s) : null; } catch(e) { return null; }
+}
+function saveState() { cacheState(); }
+
+let state = loadCache() || {
+  pcts: { ...DEFAULTS }, deposits: [], healthyMonths: 0, prefs: { smart: true, auto: false }
+};
+
+// ===== SUPABASE SYNC =====
+async function syncFromSupabase() {
+  setStatus('syncing');
+  try {
+    const [sRows, dRows] = await Promise.all([
+      db.get('settings', '?id=eq.1'),
+      db.get('deposits', '?order=date.desc,id.desc')
+    ]);
+    if (sRows && sRows[0]) {
+      state.pcts          = sRows[0].pcts           || { ...DEFAULTS };
+      state.prefs         = sRows[0].prefs          || { smart: true, auto: false };
+      state.healthyMonths = sRows[0].healthy_months  ?? 0;
+    }
+    state.deposits = (dRows || []).map(d => ({
+      id: d.id, amount: +d.amount, date: d.date, note: d.note || '',
+      profit: +d.profit, owner: +d.owner, tax: +d.tax, opex: +d.opex
+    }));
+    cacheState();
+    setStatus('connected');
+  } catch(e) {
+    setStatus('offline');
+  }
+  renderDashboard();
+  renderSettings();
+}
+
+// ===== HELPERS =====
+const fmt = n => '$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const pct = n => n + '%';
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+function currentMonthDeposits() {
+  const now = new Date();
+  return state.deposits.filter(d => {
+    const dd = new Date(d.date + 'T00:00:00');
+    return dd.getFullYear() === now.getFullYear() && dd.getMonth() === now.getMonth();
+  });
+}
+
+function calcHealth() {
+  const deps = state.deposits;
+  if (deps.length === 0) return null;
+  const now = new Date();
+  let mwi = 0;
+  for (let i = 0; i < 3; i++) {
+    const t = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    if (deps.some(d => { const dd = new Date(d.date + 'T00:00:00'); return dd.getFullYear()===t.getFullYear()&&dd.getMonth()===t.getMonth(); })) mwi++;
+  }
+  const revStability = Math.round((mwi / 3) * 25);
+  const cur = currentMonthDeposits();
+  const totalIncome = cur.reduce((s,d)=>s+d.amount,0);
+  const totalOpex   = cur.reduce((s,d)=>s+d.opex,0);
+  const opexPct = totalIncome > 0 ? (totalOpex/totalIncome)*100 : 0;
+  const expCtrl = Math.round(Math.min(25, Math.max(0, 25 - ((opexPct - state.pcts.opex) * 2))));
+  const allocConsis = cur.length >= 2 ? 20 : cur.length === 1 ? 12 : 0;
+  const totalTax    = cur.reduce((s,d)=>s+d.tax,0);
+  const taxPct = totalIncome > 0 ? (totalTax/totalIncome)*100 : 0;
+  const taxPres = Math.round(Math.min(15, Math.max(0, 15*(taxPct/state.pcts.tax))));
+  const totalProfit = cur.reduce((s,d)=>s+d.profit,0);
+  const profPres = totalProfit > 0 ? 15 : 0;
+  const total = revStability + expCtrl + allocConsis + taxPres + profPres;
+  return { total, revStability, expCtrl, allocConsis, taxPres, profPres };
+}
+
+function scoreStatus(score) {
+  if (score === null) return { label: 'No data', color: 'var(--text-3)', callout: 'hold' };
+  if (score >= 85) return { label: 'Ready to increase', color: 'var(--success)', callout: 'ready' };
+  if (score >= 70) return { label: 'Hold steady', color: '#7a6010', callout: 'hold' };
+  return { label: 'Needs work', color: 'var(--danger)', callout: 'danger' };
+}
+
+// ===== NAVIGATION =====
+function goTo(page, el) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+  document.getElementById('page-' + page).classList.add('active');
+  if (el) el.classList.add('active');
+  renderPage(page);
+}
+function nav(page, el) { goTo(page, el); }
+function renderPage(page) {
+  const h = { dashboard:renderDashboard, deposits:renderDeposits, history:renderHistory, review:renderReview, engine:renderEngine, settings:renderSettings };
+  if (h[page]) h[page]();
+}
+
+// ===== DASHBOARD =====
+function renderDashboard() {
+  const now = new Date();
+  document.getElementById('dash-date').textContent = now.toLocaleString('en-US', { month:'long', year:'numeric' });
+  document.getElementById('d-profit-pct').textContent = pct(state.pcts.profit);
+  const levels = [1,2,3,5,7,10];
+  const currIdx = levels.indexOf(state.pcts.profit);
+  const nextPct = currIdx >= 0 && currIdx < levels.length-1 ? levels[currIdx+1] : state.pcts.profit+2;
+  document.getElementById('d-next-pct').textContent = pct(nextPct);
+  const health = calcHealth();
+  const status = scoreStatus(health ? health.total : null);
+  document.getElementById('d-score').textContent = health ? health.total : '—';
+  document.getElementById('d-score-label').textContent = status.label;
+  const curMon = currentMonthDeposits();
+  const totalIncome = curMon.reduce((s,d)=>s+d.amount,0);
+  document.getElementById('d-income').textContent = fmt(totalIncome);
+  document.getElementById('d-dep-count').textContent = curMon.length + ' deposit' + (curMon.length!==1?'s':'') + ' this month';
+  const callout = document.getElementById('d-callout');
+  callout.className = 'callout callout-' + (health ? status.callout : 'hold');
+  let cIcon='💡', cTitle='Getting started', cBody='Enter deposits to track your allocations.';
+  if (health) {
+    if (health.total >= 85) { cIcon='🚀'; cTitle="You're ready to increase profit allocation."; cBody=`Health Score ${health.total}/100. Increase profit from ${pct(state.pcts.profit)} to ${pct(nextPct)}.`; }
+    else if (health.total >= 70) { cIcon='⏳'; cTitle='Hold at current level.'; cBody=`Health Score: ${health.total}/100. Keep building consistent performance before increasing.`; }
+    else { cIcon='⚠️'; cTitle='Do not raise profit yet.'; cBody=`Health Score: ${health.total}/100. Taxes and operating cash need more consistency.`; }
+  }
+  callout.innerHTML = '<div class="callout-icon">'+cIcon+'</div><div><div class="callout-title">'+cTitle+'</div><div class="callout-body">'+cBody+'</div></div>';
+  const tp=curMon.reduce((s,d)=>s+d.profit,0), to=curMon.reduce((s,d)=>s+d.owner,0), tt=curMon.reduce((s,d)=>s+d.tax,0), topex=curMon.reduce((s,d)=>s+d.opex,0);
+  document.getElementById('d-alloc-cards').innerHTML = [
+    {cls:'profit',name:'Profit',   pct:state.pcts.profit,amount:tp,    badge:'Growing', badgeCls:'badge-ok'},
+    {cls:'owner', name:'Owner Pay',pct:state.pcts.owner, amount:to,    badge:'Active',  badgeCls:'badge-active'},
+    {cls:'tax',   name:'Taxes',    pct:state.pcts.tax,   amount:tt,    badge:'Reserved',badgeCls:'badge-owed'},
+    {cls:'opex',  name:'OpEx',     pct:state.pcts.opex,  amount:topex, badge:'Running', badgeCls:'badge-ops'},
+  ].map(c=>'<div class="alloc-card '+c.cls+'"><div class="alloc-dot"></div><div class="alloc-name">'+c.name+'</div><div class="alloc-pct">'+c.pct+'%</div><div class="alloc-amount">'+fmt(c.amount)+' this month</div><span class="alloc-badge '+c.badgeCls+'">'+c.badge+'</span></div>').join('');
+  document.getElementById('d-m-profit').textContent=fmt(tp);
+  document.getElementById('d-m-owner').textContent=fmt(to);
+  document.getElementById('d-m-tax').textContent=fmt(tt);
+  document.getElementById('d-m-opex').textContent=fmt(topex);
+}
+
+// ===== DEPOSIT ENTRY =====
+function renderDeposits() {
+  document.getElementById('dep-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('dep-result').style.display = 'none';
+}
+
+function calcAlloc(amount) {
+  const p = state.pcts;
+  return {
+    profit: +(amount*p.profit/100).toFixed(2),
+    owner:  +(amount*p.owner/100).toFixed(2),
+    tax:    +(amount*p.tax/100).toFixed(2),
+    opex:   +(amount*p.opex/100).toFixed(2),
+  };
+}
+
+function liveCalc() {
+  const amount = parseFloat(document.getElementById('dep-amount').value);
+  if (!amount || amount <= 0) { document.getElementById('dep-result').style.display='none'; return; }
+  showDepResult(amount, calcAlloc(amount));
+}
+
+function showDepResult(amount, a) {
+  const rows = [
+    {label:'Move to Profit',         color:'var(--profit)', amount:a.profit},
+    {label:'Move to Owner Pay',       color:'var(--owner)',  amount:a.owner},
+    {label:'Move to Taxes',           color:'var(--tax)',    amount:a.tax},
+    {label:'Leave for Operating Exp', color:'var(--opex)',   amount:a.opex},
+  ];
+  document.getElementById('dep-rows').innerHTML = rows.map(r =>
+    '<div class="result-row"><span class="result-label"><span class="result-dot" style="background:'+r.color+'"></span>'+r.label+'</span><span class="result-amount">'+fmt(r.amount)+'</span></div>'
+  ).join('') + '<div class="result-row" style="margin-top:6px;padding-top:10px;border-top:1px solid var(--border-strong)"><span class="result-label" style="font-weight:600">Total Deposit</span><span class="result-amount">'+fmt(amount)+'</span></div>';
+  document.getElementById('dep-result').style.display = 'block';
+}
+
+async function saveDeposit() {
+  const amount = parseFloat(document.getElementById('dep-amount').value);
+  const date   = document.getElementById('dep-date').value;
+  const note   = document.getElementById('dep-note').value.trim();
+  if (!amount || amount <= 0) { toast('Please enter a valid deposit amount.'); return; }
+  if (!date) { toast('Please select a date.'); return; }
+  const a = calcAlloc(amount);
+  const newDep = { amount, date, note, profit: a.profit, owner: a.owner, tax: a.tax, opex: a.opex };
+  setStatus('saving');
+  const result = await db.post('deposits', newDep);
+  if (result && result[0]) {
+    const saved = { ...newDep, id: result[0].id };
+    state.deposits.unshift(saved);
+    cacheState();
+    setStatus('saved');
+    toast('Deposit saved to cloud.');
+  } else {
+    // Fallback: save locally with temp id
+    state.deposits.unshift({ ...newDep, id: Date.now() });
+    cacheState();
+    setStatus('offline');
+    toast('Saved locally — sync when online.');
+  }
+  showDepResult(amount, a);
+  document.getElementById('dep-amount').value = '';
+  document.getElementById('dep-note').value   = '';
+}
+
+// ===== HISTORY =====
+function renderHistory() {
+  const q = (document.getElementById('history-search')?.value || '').toLowerCase();
+  const deps = state.deposits.filter(d =>
+    (d.note||'').toLowerCase().includes(q) || String(d.amount).includes(q) || d.date.includes(q)
+  );
+  if (deps.length === 0) {
+    document.getElementById('history-list').innerHTML = '<div class="empty-state"><div class="empty-icon">📂</div><div class="empty-title">'+(state.deposits.length===0?'No deposits yet':'No matching deposits')+'</div><div class="text-sm text-muted">'+(state.deposits.length===0?'Add your first deposit to get started.':'Try a different search term.')+'</div></div>';
+    return;
+  }
+  document.getElementById('history-list').innerHTML = deps.map(d =>
+    '<div class="history-item"><div class="history-top"><div class="history-meta"><div class="history-date">'+new Date(d.date+'T00:00:00').toLocaleDateString('en-US',{weekday:'short',month:'long',day:'numeric',year:'numeric'})+'</div>'+(d.note?'<div class="history-note">'+d.note+'</div>':'')+'</div><div style="display:flex;align-items:center;gap:8px"><div class="history-amount">'+fmt(d.amount)+'</div><button class="delete-btn" onclick="deleteDeposit(\''+d.id+'\')" title="Delete">✕</button></div></div><div class="history-allocs"><div class="history-alloc-item">Profit<strong>'+fmt(d.profit)+'</strong></div><div class="history-alloc-item">Owner Pay<strong>'+fmt(d.owner)+'</strong></div><div class="history-alloc-item">Taxes<strong>'+fmt(d.tax)+'</strong></div><div class="history-alloc-item">OpEx<strong>'+fmt(d.opex)+'</strong></div></div></div>'
+  ).join('');
+}
+
+async function deleteDeposit(id) {
+  setStatus('saving');
+  const ok = await db.del('deposits', 'id', id);
+  state.deposits = state.deposits.filter(d => String(d.id) !== String(id));
+  cacheState();
+  setStatus(ok ? 'saved' : 'offline');
+  renderHistory();
+  toast('Deposit deleted.');
+}
+
+async function clearHistory() {
+  if (!confirm('Clear all deposit history? This cannot be undone.')) return;
+  setStatus('saving');
+  const ok = await db.delAll('deposits');
+  state.deposits = [];
+  cacheState();
+  setStatus(ok ? 'saved' : 'offline');
+  renderHistory();
+  toast('History cleared.');
+}
+
+// ===== MONTHLY REVIEW =====
+function renderReview() {
+  const health = calcHealth();
+  const cur = currentMonthDeposits();
+  const ti=cur.reduce((s,d)=>s+d.amount,0), tp=cur.reduce((s,d)=>s+d.profit,0), to=cur.reduce((s,d)=>s+d.owner,0), tt=cur.reduce((s,d)=>s+d.tax,0), topex=cur.reduce((s,d)=>s+d.opex,0);
+  document.getElementById('r-income').textContent=fmt(ti);
+  document.getElementById('r-profit').textContent=fmt(tp);
+  document.getElementById('r-owner').textContent=fmt(to);
+  document.getElementById('r-tax').textContent=fmt(tt);
+  document.getElementById('r-opex').textContent=fmt(topex);
+  if (!health) {
+    document.getElementById('r-score-number').textContent='—';
+    document.getElementById('r-score-label').textContent='Add deposits to generate score';
+    document.getElementById('r-score-badge').innerHTML='';
+    document.getElementById('r-score-breakdown').innerHTML='<p class="text-sm text-muted">Record deposits to calculate your Business Health Score.</p>';
+    document.getElementById('r-criteria').innerHTML='<p class="text-sm text-muted">Score criteria will appear once deposits are recorded.</p>';
+    return;
+  }
+  const status = scoreStatus(health.total);
+  document.getElementById('r-score-number').textContent=health.total;
+  document.getElementById('r-score-number').style.color=status.color;
+  document.getElementById('r-score-label').textContent='out of 100';
+  const badgeClass = health.total>=85?'badge-ok':health.total>=70?'badge-owed':'badge-ops';
+  document.getElementById('r-score-badge').innerHTML='<span class="alloc-badge '+badgeClass+'">'+status.label+'</span>';
+  const criteria = [
+    {label:'Revenue stability',      score:health.revStability, max:25},
+    {label:'Expense control',        score:health.expCtrl,      max:25},
+    {label:'Allocation consistency', score:health.allocConsis,  max:20},
+    {label:'Tax preservation',       score:health.taxPres,      max:15},
+    {label:'Profit preservation',    score:health.profPres,     max:15},
+  ];
+  const cHtml = criteria.map(c => {
+    const fp=Math.round((c.score/c.max)*100);
+    const cls=fp>=85?'fill-success':fp>=55?'fill-warn':'fill-danger';
+    return '<div class="score-row"><span class="score-row-label">'+c.label+'</span><div class="score-row-right"><div class="score-bar-wrap"><div class="progress-bar"><div class="progress-fill '+cls+'" style="width:'+fp+'%"></div></div></div><span class="score-pts">'+c.score+'<span style="opacity:0.4">/'+c.max+'</span></span></div></div>';
+  }).join('');
+  document.getElementById('r-score-breakdown').innerHTML = cHtml;
+  document.getElementById('r-criteria').innerHTML = cHtml;
+}
+
+// ===== GROWTH ENGINE =====
+function renderEngine() {
+  const levels = [{pct:1,label:'Start'},{pct:2,label:'Month 3'},{pct:3,label:'Month 6'},{pct:5,label:'Month 9'},{pct:7,label:'Month 12'},{pct:10,label:'Month 18'}];
+  const currPct = state.pcts.profit;
+  const currIdx = levels.findIndex(l=>l.pct===currPct);
+  document.getElementById('eng-timeline').innerHTML = levels.map((l,i) => {
+    let cls='future', extra='';
+    if (i<currIdx) { cls='done'; extra='<div class="tl-check">✓ Done</div>'; }
+    else if (i===currIdx) { cls='current'; extra='<div class="tl-check">Current</div>'; }
+    return '<div class="tl-step '+cls+'"><div class="tl-pct">'+l.pct+'%</div><div class="tl-label">'+l.label+'</div>'+extra+'</div>';
+  }).join('');
+  const health = calcHealth();
+  const qualified = health && health.total>=85 && state.healthyMonths>=3;
+  const nextPct = currIdx>=0&&currIdx<levels.length-1 ? levels[currIdx+1].pct : currPct+2;
+  const callout = document.getElementById('eng-callout');
+  let cIcon='⏳', cCls='callout-hold', cTitle='Hold steady', cBody='';
+  if (qualified) { cIcon='🚀'; cCls='callout-ready'; cTitle='You\'ve earned the next step. Increase to '+nextPct+'%.'; cBody='Three healthy months confirmed. Apply your next profit tier in Settings.'; }
+  else if (!health||health.total<70) { cIcon='⚠️'; cCls='callout-danger'; cTitle='Do not raise profit yet.'; cBody='Taxes and operating cash need more consistency.'; }
+  else { cBody='You need '+(3-state.healthyMonths)+' more healthy month'+(3-state.healthyMonths!==1?'s':'')+' at '+currPct+'% before qualifying for '+nextPct+'%.'; }
+  callout.className='callout '+cCls;
+  callout.innerHTML='<div class="callout-icon">'+cIcon+'</div><div><div class="callout-title">'+cTitle+'</div><div class="callout-body">'+cBody+'</div></div>';
+  document.getElementById('eng-curr-pct').textContent=pct(currPct);
+  document.getElementById('eng-healthy-months').textContent=state.healthyMonths+' / 3';
+  document.getElementById('eng-next-pct').textContent=pct(nextPct);
+  document.getElementById('eng-qualify').textContent=qualified?'✓ Qualified':'Not yet qualified';
+  document.getElementById('eng-qualify').style.color=qualified?'var(--success)':'var(--text-3)';
+  renderWhatIf();
+}
+
+function renderWhatIf() {
+  const from    = parseFloat(document.getElementById('wi-from')?.value)||1;
+  const to      = parseFloat(document.getElementById('wi-to')?.value)||2;
+  const revenue = parseFloat(document.getElementById('wi-revenue')?.value)||10000;
+  const cur=+(revenue*from/100).toFixed(2), nxt=+(revenue*to/100).toFixed(2), delta=+(nxt-cur).toFixed(2), annual=+(delta*12).toFixed(2);
+  document.getElementById('wi-result').innerHTML =
+    '<div class="whatif-row"><span class="whatif-row-label">Monthly revenue</span><span class="whatif-amount">'+fmt(revenue)+'</span></div>'+
+    '<div class="whatif-row"><span class="whatif-row-label">Profit at '+from+'%</span><span class="whatif-amount">'+fmt(cur)+'</span></div>'+
+    '<div class="whatif-row"><span class="whatif-row-label">Profit at '+to+'%</span><span class="whatif-amount">'+fmt(nxt)+'</span></div>'+
+    '<div class="whatif-row"><span class="whatif-row-label">Extra per month</span><span class="whatif-delta">+'+fmt(delta)+'</span></div>'+
+    '<div class="whatif-row"><span class="whatif-row-label">Extra per year (est.)</span><span class="whatif-delta">+'+fmt(annual)+'</span></div>';
+}
+
+// ===== SETTINGS =====
+function renderSettings() {
+  const p = state.pcts;
+  ['profit','owner','tax','opex'].forEach(k => {
+    document.getElementById('s-'+k).value  = p[k];
+    document.getElementById('sl-'+k).value = p[k];
+  });
+  document.getElementById('t-smart').checked = state.prefs.smart;
+  document.getElementById('t-auto').checked  = state.prefs.auto;
+  updatePctTotal();
+}
+
+function syncInput(key) {
+  document.getElementById('s-'+key).value = document.getElementById('sl-'+key).value;
+  updatePctTotal();
+}
+function syncSlider(key) {
+  const v = Math.min(100,Math.max(0,parseInt(document.getElementById('s-'+key).value)||0));
+  document.getElementById('sl-'+key).value = v;
+  updatePctTotal();
+}
+function nudge(key, delta) {
+  const el=document.getElementById('s-'+key);
+  const nxt=Math.min(100,Math.max(0,(parseInt(el.value)||0)+delta));
+  el.value=nxt; document.getElementById('sl-'+key).value=nxt; updatePctTotal();
+}
+
+function updatePctTotal() {
+  const vals = {
+    profit: parseInt(document.getElementById('s-profit').value)||0,
+    owner:  parseInt(document.getElementById('s-owner').value)||0,
+    tax:    parseInt(document.getElementById('s-tax').value)||0,
+    opex:   parseInt(document.getElementById('s-opex').value)||0,
+  };
+  const total = vals.profit+vals.owner+vals.tax+vals.opex;
+  const remaining = 100-total;
+  const colors = {profit:'var(--profit)',owner:'var(--owner)',tax:'var(--tax)',opex:'var(--opex)'};
+  ['profit','owner','tax','opex'].forEach(k => {
+    const sl=document.getElementById('sl-'+k);
+    sl.style.background='linear-gradient(to right,'+colors[k]+' 0%,'+colors[k]+' '+vals[k]+'%,var(--surface-3) '+vals[k]+'%)';
+  });
+  document.getElementById('bar-profit').style.width=vals.profit+'%';
+  document.getElementById('bar-owner').style.width=vals.owner+'%';
+  document.getElementById('bar-tax').style.width=vals.tax+'%';
+  document.getElementById('bar-opex').style.width=vals.opex+'%';
+  document.getElementById('bar-lbl-profit').textContent=vals.profit+'%';
+  document.getElementById('bar-lbl-owner').textContent=vals.owner+'%';
+  document.getElementById('bar-lbl-tax').textContent=vals.tax+'%';
+  document.getElementById('bar-lbl-opex').textContent=vals.opex+'%';
+  const totalEl=document.getElementById('s-total');
+  totalEl.textContent=total+'%';
+  totalEl.className='pct-total-val '+(total===100?'ok':'err');
+  const pill=document.getElementById('s-remaining-pill');
+  if(total===100){pill.textContent='✓ Balanced';pill.className='remaining-pill remaining-ok';}
+  else if(remaining>0){pill.textContent=remaining+'% unallocated';pill.className='remaining-pill remaining-warn';}
+  else{pill.textContent=Math.abs(remaining)+'% over';pill.className='remaining-pill remaining-err';}
+  const errEl=document.getElementById('s-error');
+  if(total!==100){errEl.style.display='block';errEl.textContent=total<100?remaining+'% is unallocated. Use "Auto-balance OpEx" or adjust manually.':'Total is '+Math.abs(remaining)+'% over 100%. Reduce one or more allocations.';}
+  else{errEl.style.display='none';}
+}
+
+function autoBalanceOpex() {
+  const profit=parseInt(document.getElementById('s-profit').value)||0;
+  const owner=parseInt(document.getElementById('s-owner').value)||0;
+  const tax=parseInt(document.getElementById('s-tax').value)||0;
+  const opex=Math.max(0,100-profit-owner-tax);
+  document.getElementById('s-opex').value=opex;
+  document.getElementById('sl-opex').value=opex;
+  updatePctTotal();
+  toast('OpEx set to '+opex+'% — total is now 100%.');
+}
+
+async function saveSettings() {
+  const profit=parseInt(document.getElementById('s-profit').value)||0;
+  const owner=parseInt(document.getElementById('s-owner').value)||0;
+  const tax=parseInt(document.getElementById('s-tax').value)||0;
+  const opex=parseInt(document.getElementById('s-opex').value)||0;
+  const total=profit+owner+tax+opex;
+  if(total!==100){toast('Allocations must total exactly 100%. Use Auto-balance to fix.');return;}
+  state.pcts={profit,owner,tax,opex};
+  state.prefs.smart=document.getElementById('t-smart').checked;
+  state.prefs.auto=document.getElementById('t-auto').checked;
+  cacheState();
+  setStatus('saving');
+  const ok = await db.patch('settings','id',1,{pcts:state.pcts,prefs:state.prefs,healthy_months:state.healthyMonths});
+  setStatus(ok?'saved':'offline');
+  toast(ok?'Settings saved to cloud.':'Saved locally — sync when online.');
+}
+
+function resetSettings() {
+  state.pcts={...DEFAULTS};
+  cacheState();
+  renderSettings();
+  toast('Percentages reset to defaults.');
+}
+
+// ===== INIT =====
+// Show cached data instantly, then sync from Supabase in background
+renderDashboard();
+renderSettings();
+document.getElementById('dep-date').value = new Date().toISOString().split('T')[0];
+syncFromSupabase();
+</script>
+</body>
+</html>
